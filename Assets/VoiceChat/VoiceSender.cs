@@ -131,7 +131,8 @@ public class VoiceSender : MonoBehaviour
         _pcmShort      = new short[_frameSize];
         _encodedBuffer = new byte[4000];
 
-        _encoder = new OpusEncoder(sampleRate, 1, Concentus.Enums.OpusApplication.OPUS_APPLICATION_VOIP);
+        // Não use OPUS_APPLICATION_VOIP: nesta versão do Concentus, em 24 kHz, ele gera pacotes que saem mudos.
+        _encoder = new OpusEncoder(sampleRate, 1, Concentus.Enums.OpusApplication.OPUS_APPLICATION_RESTRICTED_LOWDELAY);
         _encoder.Bitrate = bitrate;
         _encoder.UseVBR  = true;
 
