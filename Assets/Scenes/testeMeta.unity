@@ -2730,8 +2730,7 @@ MonoBehaviour:
   - Retargeter
   - Meta
   - NetworkAvatarMeta
-  - NetworkmodelThales
-  - Thales
+  - NetworkmodelIsa
   - Networkmodel
   requestMicPermissionManually: 1
 --- !u!1 &1953758873

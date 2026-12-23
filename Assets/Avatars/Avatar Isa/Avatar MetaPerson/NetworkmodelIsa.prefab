@@ -179,7 +179,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: f0ee1ab3036e4de4586402b5e8745420, type: 3}
       propertyPath: m_Name
-      value: NetworkmodelThales
+      value: NetworkmodelIsa
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

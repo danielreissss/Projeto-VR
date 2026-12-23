@@ -19,7 +19,7 @@ public class VoiceManager : MonoBehaviour
 
     [Header("Detecção de Avatar (fallback)")]
     [Tooltip("Palavras-chave no nome do prefab de avatar para forçar detecção caso faltem componentes.")]
-    public string[] avatarNameKeywords = { "NetworkAvatar", "Player", "Avatar", "Retargeter", "Meta", "Networkmodel", "Thales" };
+    public string[] avatarNameKeywords = { "NetworkAvatar", "Player", "Avatar", "Retargeter", "Meta", "Networkmodel" };
 
     [Header("Permissão de Microfone")]
     [Tooltip("Deixe true se não tiver OVRManager com requestRecordAudioPermissionOnStartup = true.")]
