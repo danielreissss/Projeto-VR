@@ -26,3 +26,5 @@
 # Outros binários (Machine Learning e dados)
 *.onnx filter=lfs diff=lfs merge=lfs -text
 *.bytes filter=lfs diff=lfs merge=lfs -text
+# Texturas pequenas guardadas no Git comum, sem LFS
+Assets/AvatarNina/Variacoes/*.jpg -filter -diff -merge -text

@@ -766,6 +766,8 @@ MonoBehaviour:
   - {fileID: 3073790942162712861, guid: f3bb02551f44cbe4386804d07cf6f335, type: 3}
   - {fileID: 2906092451222765551, guid: 40b366f7ffae53e49a91e7b68da2bcd6, type: 3}
   - {fileID: 936935132425103321, guid: 7a1f3c98db602a44cb9c37a5b9939078, type: 3}
+  - {fileID: 2906092451222765551, guid: 024037cc94b856b2bfc4e22cfb2c3648, type: 3}
+  - {fileID: 2906092451222765551, guid: fd31c67a0b305a439cfb60fb2496e1f7, type: 3}
   _networkedCharacterHandler: {fileID: 1035244680493917346, guid: 8c47219595629bf478bf5a51f3fdec66, type: 3}
 --- !u!114 &964570089
 MonoBehaviour:
