@@ -79,20 +79,12 @@ public class VoiceSender : MonoBehaviour
     private IEnumerator InitMicWithPermissionCheck()
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
-        // Aguarda até 10 segundos pela permissão
-        float timeout = 10f;
+        // Espera o jogador responder. Na primeira vez, o Quest pede várias permissões seguidas,
+        // e um limite de tempo curto deixava a voz desligada até reabrir o app.
         while (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(
-                   UnityEngine.Android.Permission.Microphone) && timeout > 0f)
+                   UnityEngine.Android.Permission.Microphone))
         {
-            timeout -= Time.deltaTime;
-            yield return null;
-        }
-
-        if (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(
-                UnityEngine.Android.Permission.Microphone))
-        {
-            Debug.LogError("[VoiceSender] Permissão de microfone NEGADA. Voz desativada.");
-            yield break;
+            yield return new WaitForSeconds(0.5f);
         }
 
         // NOSSA CORREÇÃO — polling até o dispositivo aparecer (até 5s)
