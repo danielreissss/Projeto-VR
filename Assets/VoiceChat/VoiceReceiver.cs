@@ -27,6 +27,8 @@ public class VoiceReceiver : MonoBehaviour
     private int          _frameSize;
     private int          _writePos;
     private bool         _started = false;
+    private float        _lastFrameTime;
+    private bool         _silenced = true;
 
     private readonly Dictionary<ulong, OpusDecoder> _decoders    = new();
 
@@ -37,6 +39,8 @@ public class VoiceReceiver : MonoBehaviour
     // Buffer de ~1.6 s; margem inicial de ~160 ms para o read pointer não alcançar o write pointer
     private const int BufferFrames = 80;
     private const int LeadFrames   = 4;
+    // Sem pacotes por este tempo, limpa o buffer para o loop não repetir a última fala
+    private const float SilenceAfterSeconds = 0.3f;
 
     // ─────────────────────────────────────────────────────────────
     private void Start()
@@ -104,8 +108,22 @@ public class VoiceReceiver : MonoBehaviour
             {
                 // Decai o volume visual quando ninguém está falando
                 CurrentVolume = Mathf.Lerp(CurrentVolume, 0f, Time.deltaTime * 2f);
+
+                if (!_silenced && Time.unscaledTime - _lastFrameTime > SilenceAfterSeconds)
+                {
+                    _streamClip.SetData(new float[_streamClip.samples], 0);
+                    _silenced = true;
+                }
                 return;
             }
+
+            _lastFrameTime = Time.unscaledTime;
+            bool resumed = _silenced;
+            _silenced = false;
+
+            // Rajada de pacotes atrasados: fica só com os mais novos para a voz não acumular atraso
+            while (_decodeQueue.Count > LeadFrames)
+                _decodeQueue.Dequeue();
 
             float maxRmsThisFrame = 0f;
 
@@ -115,13 +133,15 @@ public class VoiceReceiver : MonoBehaviour
                 int     clipLen = _streamClip.samples;
                 int     readPos = _audioSource.timeSamples;
 
-                // Detecta se o write pointer está prestes a alcançar o read pointer
+                // A leitura está perto da escrita, ou já passou dela (distância de quase uma volta).
+                // Sem o segundo caso, a voz ficava atrasada em até 1,6 s depois de uma falha na rede.
                 int distance = (_writePos - readPos + clipLen) % clipLen;
-                if (distance < _frameSize)
+                if (resumed || distance < _frameSize || distance > clipLen / 2)
                 {
+                    resumed = false;
                     // Underrun: avança write pointer com margem de segurança
                     _writePos = (readPos + LeadFrames * _frameSize) % clipLen;
-                    Debug.LogWarning("[VoiceReceiver] Buffer underrun — resetando margem.");
+                    Debug.Log("[VoiceReceiver] Margem do buffer de voz reajustada.");
                 }
 
                 // CORREÇÃO 3b: verifica se o write pointer não vai ultrapassar o fim do clip
