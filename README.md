@@ -1,26 +1,61 @@
 # Projeto VR Multiplayer — Consultório VR
 
-Projeto Unity de realidade virtual para Meta Quest, com três avatares em um ambiente multiplayer e comunicação de voz em tempo real.
+Projeto Unity de realidade virtual para Meta Quest, com cinco avatares, servidor dedicado Linux e chat de voz em tempo real.
 
 ## Estado atual
 
-Esta é a versão unificada dos projetos base, Projeto 1 e Projeto 2. A versão final reúne:
+- Cenário do consultório com área externa.
+- Servidor dedicado Linux: os óculos entram como clientes e reconectam sozinhos se a conexão cair.
+- Um avatar diferente para cada jogador, até cinco. Do sexto em diante, os avatares se repetem.
+- Oito pontos de entrada: cada jogador nasce no ponto mais distante de quem já está na sala.
+- Chat de voz entre todos os jogadores, com relay pelo servidor.
 
-- cenário principal do consultório;
-- área externa e recursos ambientais adicionais;
-- avatares Meta/Oculus e avatares importados dos projetos auxiliares;
-- sincronização de jogadores usando Netcode for GameObjects;
-- conexão Host/Client por transporte Unity;
-- chat de voz por microfone, relay do servidor e reprodução nos avatares remotos;
-- diagnóstico de microfone, permissões Android, rede e spawn dos avatares;
-- cenas de teste de conexão, matchmaking, spawn e voz.
+## Baixar e instalar
 
-O projeto base foi mantido como referência para pacotes e configurações XR. Os assets exclusivos dos outros projetos foram adicionados sem duplicar GUIDs do Unity.
+As builds prontas ficam em [Releases](https://github.com/danielreissss/Projeto-VR/releases). A versão atual é a [servidor-v3](https://github.com/danielreissss/Projeto-VR/releases/tag/servidor-v3):
+
+| Arquivo | Onde usar |
+|---|---|
+| `ConsultorioServer_v3.zip` | Servidor Linux |
+| `ConsultorioVR_v3.apk` | Meta Quest |
+
+Atualize o servidor e todos os óculos juntos. Versões diferentes não funcionam entre si.
+
+### Servidor Linux
+
+```bash
+mkdir -p ~/consultorio_v3 && cd ~/consultorio_v3
+wget https://github.com/danielreissss/Projeto-VR/releases/download/servidor-v3/ConsultorioServer_v3.zip
+unzip -o ConsultorioServer_v3.zip
+chmod +x ConsultorioServer.x86_64
+nohup ./ConsultorioServer.x86_64 -logFile server.log -port 7777 > /dev/null 2>&1 &
+```
+
+Pare a versão anterior antes de iniciar a nova, porque as duas usam a porta UDP 7777. Para conferir se o servidor subiu:
+
+```bash
+ss -ulpn | grep 7777
+grep "SERVIDOR DEDICADO" server.log
+```
+
+### Meta Quest
+
+Com o modo desenvolvedor ativo e o óculos no USB do computador:
+
+```bash
+adb install -r ConsultorioVR_v3.apk
+```
+
+Abra o app em **Biblioteca > Fontes desconhecidas** e aceite a permissão de microfone. Ele conecta sozinho no IP configurado na cena.
+
+Firewall, troca de IP sem refazer a build e solução de problemas estão em [`docs/SERVIDOR-LINUX.md`](docs/SERVIDOR-LINUX.md).
 
 ## Requisitos
 
 - Unity `6000.0.39f1`;
-- módulo Android/Android SDK e suporte ao Meta Quest;
+- módulo **Android Build Support** (com OpenJDK e Android SDK & NDK Tools);
+- módulo **Linux Dedicated Server Build Support**, para gerar o servidor;
+- Git LFS, para baixar os assets do repositório;
 - Meta Quest 3 ou outro dispositivo Android XR compatível;
 - Oculus/Meta XR SDK `85.0.0`;
 - Netcode for GameObjects `1.14.1`;
@@ -52,10 +87,10 @@ O arquivo `Packages/packages-lock.json` registra as versões resolvidas. Não su
 Assets/
 ├── Scenes/              Cenas principais e cenas de teste
 ├── VoiceChat/           VoiceSender, VoiceReceiver, VoiceManager e diagnóstico
-├── Scripts/             Conexão, spawn, controle de rede e acompanhamento do rig
-├── Avatares/            Avatares e materiais importados
-├── AvatarNina/          Avatar adicional
-├── Avatars/             Avatares Meta/Oculus e avatares adicionais
+├── Scripts/             Conexão, avatares, pontos de entrada e controle de rede
+├── Editor/              Menu Build (servidor Linux e APK)
+├── AvatarNina/          Avatar Nina e as variações verde e vinho
+├── Avatars/             Avatar Meta, avatar Isa e outros modelos
 ├── MetaXR/              Recursos do Meta XR
 ├── Oculus/              Configurações e recursos Oculus
 ├── Prefabs/             Prefabs reutilizáveis
@@ -80,7 +115,7 @@ As pastas geradas pelo Unity, como `Library`, `Temp`, `Logs`, `Obj`, `.utmp`, `B
 | `Assets/Scenes/testeSpawner.unity` | Testes de spawn e sincronização | Desativada |
 | `Assets/Scenes/SampleScene.unity` | Cena padrão/teste do Unity | Desativada |
 
-Para executar a experiência principal, abra `ConsultorioFinal.unity` e pressione Play no Editor, ou gere o build Android/Quest com essa cena habilitada.
+A cena principal conecta no IP do campo `Host Ip Address` do componente `LanDirectConnect`. Com o campo vazio, o aplicativo entra como Host.
 
 ## Chat de voz
 
@@ -98,7 +133,7 @@ Microfone do jogador
         ↓
 VoiceSender
         ↓  VoicePacket / Netcode
-Host ou servidor faz o relay
+Servidor faz o relay
         ↓
 VoiceManager
         ↓
@@ -107,45 +142,38 @@ VoiceReceiver no avatar remoto
 Áudio espacializado no ambiente VR
 ```
 
-A arquitetura, os parâmetros de áudio e os principais trade-offs estão detalhados em
-[`Docs/ARQUITETURA_CHAT_VOZ_QUEST3_UNITY.md`](Docs/ARQUITETURA_CHAT_VOZ_QUEST3_UNITY.md).
+O áudio usa o codec Opus em 24 kHz, no modo `OPUS_APPLICATION_RESTRICTED_LOWDELAY`. Não troque para o modo VOIP: nessa taxa, a biblioteca usada pelo projeto gera pacotes mudos.
 
 No Quest, a permissão de microfone deve ser concedida no dispositivo. O sistema aguarda a permissão e a disponibilidade do dispositivo antes de iniciar a captura.
 
 ## Multiplayer
 
-O projeto usa `NetworkManager` com Netcode for GameObjects. Há scripts para diferentes cenários de teste:
+O projeto usa Netcode for GameObjects. A cena principal depende destes scripts:
 
-- `ConnectionManager.cs`: inicia Server, Host ou Client;
-- `ManualConnection.cs`: conexão manual e logs de conexão;
-- `LanDirectConnect.cs`: conexão direta por IP em rede local;
-- `UniversityLANManager.cs`: interface simples para iniciar Host/Client em LAN;
-- `TsConnectionManager.cs`: conexão com aprovação e dados de conexão;
-- `PlayerNetworkScript.cs`: exemplos de sincronização e RPCs;
-- `PlayerRigFollower.cs`: acompanha o rig `OVRCameraRig` do jogador local.
+- `LanDirectConnect.cs`: inicia o servidor dedicado, o Host ou o cliente, e reconecta o cliente quando a conexão cai;
+- `AvatarAssigner.cs`: no servidor, escolhe o avatar e o ponto de entrada de cada jogador; no cliente, leva o jogador até o ponto e cria o avatar.
 
-Para um teste básico:
+Os outros scripts de conexão em `Assets/Scripts` são usados nas cenas de teste.
 
-1. Abra `ConsultorioFinal.unity`.
-2. Execute um dispositivo como Host.
-3. Execute o segundo dispositivo como Client, usando o IP do Host quando a cena solicitar.
-4. Confirme o spawn dos avatares.
-5. Fale próximo ao microfone e verifique o áudio no outro dispositivo.
+Para adicionar um avatar, coloque o prefab na lista do `NetworkCharacterSpawnerNGO`. Para mudar onde os jogadores nascem, mova os objetos dentro de `Pontos de Entrada`, na cena principal.
 
-Todos os dispositivos devem usar o mesmo build, a mesma cena e uma configuração compatível de rede.
+Mantenha `Enable Scene Management` ligado no `NetworkManager`. Sem ele, os clientes conectam, mas os avatares não aparecem com o servidor dedicado.
 
-## Build para Meta Quest
+## Gerar as builds
 
-No Unity:
+No Unity, use o menu **Build**:
 
-1. Abra `File > Build Profiles` ou `Build Settings`.
-2. Selecione Android.
-3. Confirme que `ConsultorioFinal.unity` está na lista e habilitada.
-4. Verifique XR Plug-in Management/OpenXR e as configurações do Meta XR.
-5. Confirme a permissão de microfone no Player Settings/manifest Android.
-6. Gere e instale o APK no Quest.
+- `Build > Servidor Linux (Dedicated Server)` gera `Builds/LinuxServer/`;
+- `Build > APK Meta Quest (Android)` gera `Builds/Android/ConsultorioVR.apk`.
 
-Antes do build final, verifique o Console, o dispositivo de áudio selecionado e a conectividade entre os Quest.
+Pela linha de comando, com o Unity fechado:
+
+```powershell
+Unity -batchmode -quit -projectPath . -buildTarget Linux64 -executeMethod ServerBuild.BuildLinuxServer
+Unity -batchmode -quit -projectPath . -buildTarget Android -executeMethod ServerBuild.BuildAndroidApk
+```
+
+Gere o servidor e o APK sempre a partir do mesmo commit.
 
 ## Integração e versionamento
 
@@ -170,14 +198,12 @@ git diff --check
 git diff --stat
 ```
 
-Para registrar uma versão validada:
+## Validação
 
-```powershell
-git add Assets Packages ProjectSettings README.md .gitignore
-git commit -m "Atualiza documentação da versão final VR multiplayer"
-git push origin daniel
-```
+Testado em simulação no PC, com um servidor dedicado e cinco clientes:
 
-## Validação pendente
+- cinco avatares diferentes, cada um no seu ponto de entrada, vistos por todos os jogadores;
+- voz recebida entre todos os jogadores;
+- avatares, posições e voz de volta depois de reiniciar o servidor.
 
-A estrutura foi verificada sem GUIDs duplicados entre os assets integrados. A confirmação final de compilação e execução deve ser feita no Unity Editor com a licença ativa, abrindo a cena principal e testando Host, Client, spawn dos três avatares e chat de voz em dispositivos reais.
+Falta validar com os óculos: microfone real, movimento do corpo, teleporte até o ponto de entrada e a build Linux rodando na rede do laboratório.
