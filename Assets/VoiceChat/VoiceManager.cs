@@ -19,14 +19,15 @@ public class VoiceManager : MonoBehaviour
 
     [Header("Detecção de Avatar (fallback)")]
     [Tooltip("Palavras-chave no nome do prefab de avatar para forçar detecção caso faltem componentes.")]
-    public string[] avatarNameKeywords = { "NetworkAvatar", "Player", "Avatar", "Retargeter", "Meta", "Networkmodel", "Thales" };
+    public string[] avatarNameKeywords = { "NetworkAvatar", "Player", "Avatar", "Retargeter", "Meta", "Networkmodel" };
 
     [Header("Permissão de Microfone")]
     [Tooltip("Deixe true se não tiver OVRManager com requestRecordAudioPermissionOnStartup = true.")]
     public bool requestMicPermissionManually = true;
 
     private bool _permissionGranted = false;
-    private bool _handlerRegistered = false;
+    // O Netcode cria outro CustomMessagingManager a cada conexão, então guardamos em qual registramos
+    private CustomMessagingManager _registeredMessaging;
 
     // Singleton para garantir que apenas um VoiceManager gerencie as mensagens
     public static VoiceManager Instance { get; private set; }
@@ -55,23 +56,29 @@ public class VoiceManager : MonoBehaviour
 
     private IEnumerator ClientSpawnSafetyCheck()
     {
+        // Só começa a contar depois que a conexão com o servidor terminou
+        while (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsConnectedClient)
+            yield return new WaitForSeconds(0.5f);
+
         // Aguarda 5 segundos para o spawn automático da Meta acontecer
         yield return new WaitForSeconds(5.0f);
 
         var nm = NetworkManager.Singleton;
         // Se após 5s ainda formos um cliente sem avatar local (IsOwner)
-        if (nm != null && nm.IsClient && !nm.IsServer)
+        if (nm != null && nm.IsConnectedClient && !nm.IsServer)
         {
             bool hasLocalAvatar = nm.SpawnManager.SpawnedObjects.Values.Any(n => n.IsOwner && IsPlayerObject(n));
 
             if (!hasLocalAvatar)
             {
-                Debug.LogWarning("[VoiceManager] Client sem avatar detectado após 5s. Forçando spawn via Building Block...");
+                Debug.LogWarning("[VoiceManager] Client sem avatar detectado após 5s. Pedindo o avatar de novo...");
+                var assigner = FindFirstObjectByType<AvatarAssigner>();
                 var spawner = FindFirstObjectByType<NetworkCharacterSpawnerNGO>();
-                if (spawner != null)
-                {
+                // Quem escolhe o avatar é o servidor; o spawn direto fica para cenas sem AvatarAssigner
+                if (assigner != null && assigner.IsSpawned)
+                    assigner.PedirAvatar();
+                else if (assigner == null && spawner != null && spawner.IsSpawned)
                     spawner.SpawnCharacter();
-                }
             }
         }
     }
@@ -118,17 +125,22 @@ public class VoiceManager : MonoBehaviour
     {
         var nm = NetworkManager.Singleton;
 
-        // Registra o handler assim que o NetworkManager estiver ouvindo
-        if (nm != null && nm.IsListening && !_handlerRegistered)
+        // Registra o handler a cada nova conexão (inclusive depois de uma reconexão)
+        if (nm != null && nm.IsListening && nm.CustomMessagingManager != null
+            && nm.CustomMessagingManager != _registeredMessaging)
         {
-            nm.CustomMessagingManager.RegisterNamedMessageHandler(messageName, OnGlobalVoicePacketReceived);
-            _handlerRegistered = true;
+            _registeredMessaging = nm.CustomMessagingManager;
+            _registeredMessaging.RegisterNamedMessageHandler(messageName, OnGlobalVoicePacketReceived);
+            _trackedObjectIds.Clear();
             Debug.Log($"[VoiceManager] Handler global registrado para '{messageName}'");
         }
 
         // Polling contínuo de baixo custo para detectar novos objetos assim que nascem (sem race-conditions)
         if (nm != null && nm.SpawnManager != null && nm.SpawnManager.SpawnedObjects != null)
         {
+            // Esquece quem saiu: o Netcode reaproveita os IDs para os próximos jogadores
+            _trackedObjectIds.RemoveWhere(id => !NetworkManager.Singleton.SpawnManager.SpawnedObjects.ContainsKey(id));
+
             foreach (var kvp in nm.SpawnManager.SpawnedObjects)
             {
                 if (kvp.Value != null && kvp.Value.IsSpawned && !_trackedObjectIds.Contains(kvp.Key))
@@ -155,12 +167,10 @@ public class VoiceManager : MonoBehaviour
         var nm = NetworkManager.Singleton;
         if (nm != null)
         {
-            if (_handlerRegistered && nm.CustomMessagingManager != null)
-            {
-                nm.CustomMessagingManager.UnregisterNamedMessageHandler(messageName);
-                _handlerRegistered = false;
-            }
+            if (_registeredMessaging != null && nm.CustomMessagingManager == _registeredMessaging)
+                _registeredMessaging.UnregisterNamedMessageHandler(messageName);
         }
+        _registeredMessaging = null;
         _trackedObjectIds.Clear();
     }
 
@@ -194,6 +204,9 @@ public class VoiceManager : MonoBehaviour
                     messageName, targetId, writer, NetworkDelivery.Unreliable);
             }
         }
+
+        // Servidor dedicado só repassa a voz, não reproduz
+        if (!nm.IsClient) return;
 
         // 2. REPRODUÇÃO LOCAL: ignorar eco (não reproduzir a voz do próprio cliente)
         if (originClientId == nm.LocalClientId)
@@ -340,6 +353,10 @@ public class VoiceManager : MonoBehaviour
     // ─────────────────────────────────────────────────────────────
     private void TryAddVoiceComponents(NetworkObject netObj)
     {
+        // Servidor dedicado não tem microfone nem alto-falante
+        if (!NetworkManager.Singleton.IsClient)
+            return;
+
         if (!IsPlayerObject(netObj))
         {
             return;
